@@ -23,14 +23,21 @@ variable "enable_compute" {
 }
 
 variable "instance_type" {
-  description = "Tipo de instancia de las EC2 del laboratorio."
+  description = <<-EOT
+    Tipo de instancia de las EC2 del laboratorio.
+
+    El APF3 corre k3s de un solo nodo, que no cabe en t3.micro: necesita
+    t3.medium (2 vCPU, 4 GB). Cuesta lo mismo que las dos t3.small del APF2,
+    porque ahora es una sola instancia en vez de dos.
+  EOT
   type        = string
   default     = "t3.micro"
 
   validation {
-    # Guardarraíl de costo del proyecto: nada por encima de t3.small
-    condition     = contains(["t3.nano", "t3.micro", "t3.small"], var.instance_type)
-    error_message = "Solo se permiten t3.nano, t3.micro y t3.small."
+    # Guardarraíl de costo del proyecto: nada por encima de t3.medium, que es
+    # el mínimo para k3s. t3.large cuesta el doble y no hace falta.
+    condition     = contains(["t3.nano", "t3.micro", "t3.small", "t3.medium"], var.instance_type)
+    error_message = "Solo se permiten t3.nano, t3.micro, t3.small y t3.medium."
   }
 }
 
