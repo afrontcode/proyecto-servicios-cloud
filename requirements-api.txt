@@ -1,0 +1,7 @@
+# Dependencias de la API (área 2). Separadas de requirements.txt para que la
+# imagen finops-api no arrastre boto3 ni APScheduler, que no usa.
+fastapi>=0.115
+uvicorn[standard]>=0.30
+redis>=5.0
+prometheus-client>=0.20
+psycopg2-binary>=2.9.10

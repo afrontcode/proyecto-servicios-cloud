@@ -1,0 +1,43 @@
+# Imagen de la API FinOps (área 2) — docs/api-contrato.md
+# Multi-stage igual que el Dockerfile de la raíz: los compiladores y la caché
+# de pip se quedan en la etapa 1 y nunca llegan a la imagen final.
+#
+#   docker build -f Dockerfile.api -t ghcr.io/<org>/finops-api:v1 .
+
+# ---------- Etapa 1: construcción de dependencias ----------
+FROM python:3.11-slim AS builder
+
+ENV PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+RUN python -m venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+
+WORKDIR /build
+# Solo las dependencias de la API: sin boto3 ni APScheduler, que no usa.
+COPY requirements-api.txt .
+RUN pip install -r requirements-api.txt
+
+# ---------- Etapa 2: imagen final ----------
+FROM python:3.11-slim
+
+ENV PATH="/opt/venv/bin:$PATH" \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1
+
+RUN useradd --create-home --uid 1000 finops
+
+COPY --from=builder /opt/venv /opt/venv
+
+WORKDIR /app
+COPY --chown=finops:finops config/ ./config/
+COPY --chown=finops:finops src/api/ ./src/api/
+# src/ debe ser paquete: los módulos importan 'src.api.*'
+RUN touch /app/src/__init__.py && chown finops:finops /app/src/__init__.py
+
+USER finops
+EXPOSE 8000
+
+# Puerto 8000 por el contrato §1. Un solo worker por pod: el escalado lo hace
+# el HPA del área 5 añadiendo réplicas, no procesos dentro del contenedor.
+CMD ["uvicorn", "src.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
