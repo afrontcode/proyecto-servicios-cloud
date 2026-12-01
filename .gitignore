@@ -12,3 +12,7 @@ graphify-out/
 # Documentos de trabajo interno (no se publican)
 docs/PLAN_AWS_FREE.md
 docs/REPARTO-EQUIPO.md
+
+# Secret real del clúster: la rúbrica del APF3 (criterio 5) exige que ningún
+# secreto se suba. Solo se versiona k8s/02-secret.yaml.example.
+k8s/02-secret.yaml
