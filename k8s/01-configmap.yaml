@@ -1,0 +1,31 @@
+# Configuración NO sensible — docs/api-contrato.md §2.
+#
+# Estas claves son exactamente las que lee src/api/config.py. Si hace falta una
+# nueva, primero se agrega al contrato y luego aquí: la API no lee ninguna otra
+# variable del entorno.
+#
+# Las credenciales de PostgreSQL NO están aquí: van en 02-secret.yaml.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: finops-config
+  namespace: finops
+  labels:
+    project: finops-demo
+data:
+  # --- Redis (la cola) ---
+  REDIS_HOST: "finops-redis"
+  REDIS_PORT: "6379"
+
+  # --- PostgreSQL: solo host/puerto/base, nada de credenciales ---
+  POSTGRES_HOST: "finops-postgres"
+  POSTGRES_PORT: "5432"
+  POSTGRES_DB: "finops"
+
+  # --- Horario laboral: mismos valores que config/settings.py ---
+  # El worker y el CronJob del área 5 los reutilizan.
+  OFFICE_START_HOUR: "8"
+  OFFICE_END_HOUR: "20"
+  WORK_DAYS: "0,1,2,3,4"
+
+  LOG_LEVEL: "INFO"

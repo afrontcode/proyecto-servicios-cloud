@@ -1,0 +1,12 @@
+# Namespace del proyecto — docs/api-contrato.md §1.
+# Todo el APF3 vive aquí: aísla los recursos del resto del clúster y permite
+# borrar el proyecto entero con 'kubectl delete namespace finops'.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: finops
+  labels:
+    # Mismo par clave/valor que usan los scripts de AWS (config/settings.py),
+    # para que el tag del proyecto sea consistente en la nube y en el clúster.
+    project: finops-demo
+    apf: "3"
