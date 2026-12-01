@@ -42,9 +42,19 @@ resource "aws_iam_instance_profile" "ec2" {
   role        = aws_iam_role.ec2_ssm[0].name
 }
 
-# --- Instancias ---
+# --- Instancia unica: el nodo de k3s ---
+#
+# El APF2 usaba dos EC2 (app y data) con Docker Compose. El APF3 corre k3s de
+# un solo nodo, asi que aqui hay una sola instancia: elimina el join entre
+# nodos, que era el punto mas fragil, y cuesta lo mismo que las dos t3.small
+# anteriores.
+#
+# Va en la subred privada de APP porque su SG no tiene ingress y si egress
+# completo: SSM solo necesita salida, y k3s se descarga por el NAT. La subred
+# y el SG de DATA siguen definidos en network.tf y security.tf, que son la
+# evidencia de red del APF2, pero ya no alojan una instancia propia.
 
-resource "aws_instance" "app" {
+resource "aws_instance" "k3s" {
   count = var.enable_compute ? 1 : 0
 
   ami                         = local.selected_ami
@@ -54,8 +64,8 @@ resource "aws_instance" "app" {
   iam_instance_profile        = aws_iam_instance_profile.ec2[0].name
   associate_public_ip_address = false
 
-  # Instala Docker y el plugin compose al primer arranque
-  user_data                   = file("${path.module}/user_data_app.sh")
+  # Monta el EBS en /mnt/pgdata y deja la instancia lista para k3s
+  user_data                   = file("${path.module}/user_data_k3s.sh")
   user_data_replace_on_change = true
 
   metadata_options {
@@ -71,50 +81,13 @@ resource "aws_instance" "app" {
   lifecycle {
     precondition {
       condition     = var.enable_network && var.enable_nat
-      error_message = "Las EC2 privadas necesitan enable_network y enable_nat para SSM, paquetes del SO y descarga de imagenes Docker."
+      error_message = "La EC2 privada necesita enable_network y enable_nat para SSM, paquetes del SO y la descarga de k3s."
     }
   }
 
   tags = {
-    Name = "finops-app"
-    Role = "app"
-  }
-}
-
-resource "aws_instance" "data" {
-  count = var.enable_compute ? 1 : 0
-
-  ami                         = local.selected_ami
-  instance_type               = var.instance_type
-  subnet_id                   = aws_subnet.data[0].id
-  vpc_security_group_ids      = [aws_security_group.data[0].id]
-  iam_instance_profile        = aws_iam_instance_profile.ec2[0].name
-  associate_public_ip_address = false
-
-  # Instala Docker y prepara el volumen EBS persistente de PostgreSQL
-  user_data                   = file("${path.module}/user_data_data.sh")
-  user_data_replace_on_change = true
-
-  metadata_options {
-    http_tokens = "required"
-  }
-
-  root_block_device {
-    volume_size = var.root_volume_gb
-    volume_type = "gp3"
-    encrypted   = true
-  }
-
-  lifecycle {
-    precondition {
-      condition     = var.enable_network && var.enable_nat
-      error_message = "Las EC2 privadas necesitan enable_network y enable_nat en este diseno de laboratorio."
-    }
-  }
-
-  tags = {
-    Name = "finops-data"
-    Role = "data"
+    Name = "finops-k3s"
+    Role = "k3s-server"
   }
 }
 
@@ -123,7 +96,8 @@ resource "aws_instance" "data" {
 resource "aws_ebs_volume" "postgres" {
   count = var.enable_compute ? 1 : 0
 
-  availability_zone = aws_subnet.data[0].availability_zone
+  # Misma AZ que la instancia: un EBS solo se adjunta dentro de su AZ.
+  availability_zone = aws_subnet.app[0].availability_zone
   size              = var.data_volume_gb
   type              = "gp3"
   encrypted         = true
@@ -136,6 +110,6 @@ resource "aws_volume_attachment" "postgres" {
 
   device_name                    = "/dev/sdf"
   volume_id                      = aws_ebs_volume.postgres[0].id
-  instance_id                    = aws_instance.data[0].id
+  instance_id                    = aws_instance.k3s[0].id
   stop_instance_before_detaching = true
 }

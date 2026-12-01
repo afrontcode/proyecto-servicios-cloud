@@ -9,7 +9,7 @@ output "app_subnet_id" {
 }
 
 output "data_subnet_id" {
-  description = "Subred privada de DATA."
+  description = "Subred privada de DATA. Definida por la red del APF2; el APF3 no aloja una instancia aqui."
   value       = try(aws_subnet.data[0].id, null)
 }
 
@@ -23,14 +23,9 @@ output "app_security_group_id" {
   value       = try(aws_security_group.app[0].id, null)
 }
 
-output "app_instance_id" {
-  description = "ID de la EC2 de aplicacion."
-  value       = try(aws_instance.app[0].id, null)
-}
-
-output "data_instance_id" {
-  description = "ID de la EC2 de base de datos."
-  value       = try(aws_instance.data[0].id, null)
+output "k3s_instance_id" {
+  description = "ID de la EC2 que corre k3s. Es el destino del tunel SSM."
+  value       = try(aws_instance.k3s[0].id, null)
 }
 
 output "postgres_ebs_id" {
