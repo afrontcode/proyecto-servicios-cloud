@@ -70,6 +70,11 @@ async def _refrescar_salud():
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    if not config.credenciales_pg_presentes():
+        log.warning(
+            "sin credenciales de PostgreSQL: /api/reportes responderá 503. "
+            "El resto de la API funciona con normalidad."
+        )
     tarea = asyncio.create_task(_refrescar_salud())
     try:
         yield

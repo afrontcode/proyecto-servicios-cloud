@@ -63,6 +63,18 @@ De aquí salen `k8s/01-configmap.yaml` y `k8s/02-secret.yaml` del área 1.
 Las credenciales van en el Secret y nunca en el ConfigMap. Es una de las
 preguntas que la rúbrica puede hacer.
 
+**Las dos claves del Secret no tienen valor por defecto**, a diferencia de
+todas las del ConfigMap. Un default sería una credencial escrita en el código
+fuente, y haría que una API sin su Secret se conectara con una contraseña
+inventada en lugar de avisar. Si faltan —o están vacías—, `/api/reportes`
+responde `503` indicando que faltan las credenciales, el arranque lo registra
+en el log, y el resto de la API funciona con normalidad.
+
+El resto de variables **sí** tiene default, y es deliberado: son valores no
+sensibles que documentan la forma esperada y permiten arrancar la API sin un
+entorno completo. El ConfigMap los sobrescribe, así que no son configuración
+embebida.
+
 ---
 
 ## 3. Endpoints

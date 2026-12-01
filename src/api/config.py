@@ -15,8 +15,21 @@ REDIS_PORT = int(os.getenv("REDIS_PORT", "6379"))
 POSTGRES_HOST = os.getenv("POSTGRES_HOST", "finops-postgres")
 POSTGRES_PORT = int(os.getenv("POSTGRES_PORT", "5432"))
 POSTGRES_DB = os.getenv("POSTGRES_DB", "finops")
-POSTGRES_USER = os.getenv("POSTGRES_USER", "finops")          # Secret
-POSTGRES_PASSWORD = os.getenv("POSTGRES_PASSWORD", "finops")  # Secret
+# Credenciales: SIN valor por defecto, a diferencia del resto.
+#
+# Un default aquí sería una credencial escrita en el código fuente (lo que el
+# criterio 5 de la rúbrica prohíbe), y además haría que una API sin su Secret
+# intentara conectarse con una contraseña inventada en vez de avisar. Si
+# faltan, /api/reportes responde 503 diciendo exactamente eso y el resto de la
+# API sigue funcionando. Vienen del Secret finops-secret (ver §2 del contrato).
+POSTGRES_USER = os.getenv("POSTGRES_USER") or ""
+POSTGRES_PASSWORD = os.getenv("POSTGRES_PASSWORD") or ""
+
+
+def credenciales_pg_presentes() -> bool:
+    """Una cadena vacía cuenta como ausente: 'set -a; . ./.env' con el valor
+    en blanco define la variable, no la omite."""
+    return bool(POSTGRES_USER and POSTGRES_PASSWORD)
 
 # --- Horario laboral — ConfigMap (mismos valores que config/settings.py) ---
 OFFICE_START_HOUR = int(os.getenv("OFFICE_START_HOUR", "8"))

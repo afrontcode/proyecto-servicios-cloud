@@ -28,6 +28,15 @@ CONSULTA = """
 
 
 def _conectar(timeout: int = 2):
+    # Sin credenciales no se intenta conectar: es un error de despliegue (falta
+    # el Secret), no una base caída, y conviene que el mensaje lo diga.
+    if not config.credenciales_pg_presentes():
+        raise DependenciaNoDisponible(
+            "postgres",
+            "Credenciales no configuradas: falta POSTGRES_USER o "
+            "POSTGRES_PASSWORD (Secret finops-secret).",
+        )
+
     try:
         import psycopg2
     except ImportError as exc:                        # dependencia ausente
