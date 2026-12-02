@@ -1,0 +1,19 @@
+
+FROM python:3.12-slim
+
+WORKDIR /app
+
+# Dependencias necesarias para el Worker
+COPY requirements-worker.txt .
+
+RUN pip install --no-cache-dir -r requirements-worker.txt
+
+# Código de configuración y procesamiento
+COPY config/ ./config/
+COPY src/ ./src/
+
+# Crear los paquetes Python
+RUN touch src/__init__.py
+
+# Ejecutar el Worker
+CMD ["python", "-m", "src.worker"]

@@ -1,0 +1,95 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: finops-postgres-pvc
+  namespace: finops
+  labels:
+    project: finops-demo
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: finops-postgres
+  namespace: finops
+  labels:
+    app: finops-postgres
+    project: finops-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: finops-postgres
+  template:
+    metadata:
+      labels:
+        app: finops-postgres
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_DB
+              valueFrom:
+                configMapKeyRef:
+                  name: finops-config
+                  key: POSTGRES_DB
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: finops-secret
+                  key: POSTGRES_USER
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: finops-secret
+                  key: POSTGRES_PASSWORD
+            - name: PGDATA
+              value: /mnt/pgdata/pgdata
+          volumeMounts:
+            - name: postgres-storage
+              mountPath: /mnt/pgdata
+          readinessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"
+            initialDelaySeconds: 10
+            periodSeconds: 5
+          livenessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"
+            initialDelaySeconds: 30
+            periodSeconds: 10
+      volumes:
+        - name: postgres-storage
+          persistentVolumeClaim:
+            claimName: finops-postgres-pvc
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: finops-postgres
+  namespace: finops
+  labels:
+    project: finops-demo
+spec:
+  selector:
+    app: finops-postgres
+  ports:
+    - port: 5432
+      targetPort: 5432
+  type: ClusterIP
