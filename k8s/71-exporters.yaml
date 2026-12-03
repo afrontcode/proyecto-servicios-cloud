@@ -1,0 +1,140 @@
+# Exportadores de métricas — ÁREA 5 (monitoreo).
+#
+# Traducen a formato Prometheus lo que no lo habla solo:
+#   - node-exporter: CPU, memoria y red del NODO (la EC2 completa).
+#   - redis-exporter: tamaño de la cola 'finops:cola' (métrica de negocio:
+#     trabajos esperando a ser procesados). No toca el código del worker.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: finops-node-exporter
+  namespace: finops
+  labels:
+    app: finops-node-exporter
+    project: finops-demo
+spec:
+  selector:
+    matchLabels:
+      app: finops-node-exporter
+  template:
+    metadata:
+      labels:
+        app: finops-node-exporter
+        project: finops-demo
+    spec:
+      # Necesita ver el nodo, no solo su propio contenedor.
+      hostNetwork: true
+      hostPID: true
+      containers:
+        - name: node-exporter
+          image: prom/node-exporter:v1.8.1
+          args:
+            - --path.procfs=/host/proc
+            - --path.sysfs=/host/sys
+            - --path.rootfs=/host/root
+            - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|var/lib/rancher/.+|run/k3s/.+)($|/)
+          ports:
+            - name: metrics
+              containerPort: 9100
+              hostPort: 9100
+          resources:
+            requests:
+              cpu: 20m
+              memory: 20Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          volumeMounts:
+            - name: proc
+              mountPath: /host/proc
+              readOnly: true
+            - name: sys
+              mountPath: /host/sys
+              readOnly: true
+            - name: root
+              mountPath: /host/root
+              readOnly: true
+      volumes:
+        - name: proc
+          hostPath:
+            path: /proc
+        - name: sys
+          hostPath:
+            path: /sys
+        - name: root
+          hostPath:
+            path: /
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: finops-node-exporter
+  namespace: finops
+  labels:
+    app: finops-node-exporter
+    project: finops-demo
+spec:
+  type: ClusterIP
+  selector:
+    app: finops-node-exporter
+  ports:
+    - name: metrics
+      port: 9100
+      targetPort: 9100
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: finops-redis-exporter
+  namespace: finops
+  labels:
+    app: finops-redis-exporter
+    project: finops-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: finops-redis-exporter
+  template:
+    metadata:
+      labels:
+        app: finops-redis-exporter
+        project: finops-demo
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 59000
+      containers:
+        - name: redis-exporter
+          image: oliver006/redis_exporter:v1.62.0
+          args:
+            - --redis.addr=redis://finops-redis:6379
+            # Largo de la lista que usa la API/worker como cola.
+            - --check-single-keys=finops:cola
+          ports:
+            - name: metrics
+              containerPort: 9121
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: finops-redis-exporter
+  namespace: finops
+  labels:
+    app: finops-redis-exporter
+    project: finops-demo
+spec:
+  type: ClusterIP
+  selector:
+    app: finops-redis-exporter
+  ports:
+    - name: metrics
+      port: 9121
+      targetPort: metrics
