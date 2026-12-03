@@ -9,7 +9,7 @@ Todo es software libre y gratuito. No se usa ningún servicio de pago de AWS
 |---|---|
 | ¿Qué pasa si sube la carga? | El **HPA** agrega réplicas de la API (1 a 4). |
 | ¿Cómo sabemos que el sistema está sano? | **Prometheus + Grafana** muestran CPU, memoria, red y latencia. |
-| ¿Cómo nos enteramos de un problema? | **Alertmanager** avisa por **Telegram**. |
+| ¿Cómo nos enteramos de un problema? | **Alertmanager** avisa por **correo (Gmail)**. |
 | ¿Cómo ahorramos dinero? | Dos **CronJobs** apagan y encienden instancias en horario laboral. |
 
 ## 2. Archivos
@@ -19,10 +19,10 @@ Todo es software libre y gratuito. No se usa ningún servicio de pago de AWS
 | `k8s/31-hpa.yaml` | Autoescalado de la API |
 | `k8s/70-prometheus.yaml` | Recolecta métricas y define las alertas |
 | `k8s/71-exporters.yaml` | node-exporter (nodo) y redis-exporter (cola) |
-| `k8s/72-alertmanager.yaml` | Envía las alertas a Telegram |
+| `k8s/72-alertmanager.yaml` | Envía las alertas por correo (Gmail) |
 | `k8s/73-grafana.yaml` | Grafana con el dashboard ya cargado |
 | `k8s/80-cronjob-scheduler.yaml` | Apagado y encendido automático de EC2 |
-| `scripts/crear-secret-monitoreo.sh` | Crea los Secrets (token de Telegram, clave de Grafana) |
+| `scripts/crear-secret-monitoreo.sh` | Crea los Secrets (Gmail para alertas, clave de Grafana) |
 | `scripts/prueba-carga.sh` | Genera carga para ver el HPA en acción |
 
 ## 3. Autoescalado
@@ -44,10 +44,10 @@ Todo es software libre y gratuito. No se usa ningún servicio de pago de AWS
 | Métrica | Tipo | Fuente | Alerta | Canal |
 |---|---|---|---|---|
 | CPU, memoria y red del nodo | Infraestructura | node-exporter | — | — |
-| CPU, memoria y red por pod | Infraestructura | cAdvisor (kubelet) | CPU de la API > 85 % por 5 min | Telegram |
-| Latencia p95 de la API | Aplicación | `/metrics` de la API | > 500 ms por 3 min | Telegram |
-| API disponible | Aplicación | Prometheus (`up`) | Caída por 1 min | Telegram |
-| Trabajos en la cola | Negocio | redis-exporter | > 20 por 2 min | Telegram |
+| CPU, memoria y red por pod | Infraestructura | cAdvisor (kubelet) | CPU de la API > 85 % por 5 min | Correo |
+| Latencia p95 de la API | Aplicación | `/metrics` de la API | > 500 ms por 3 min | Correo |
+| API disponible | Aplicación | Prometheus (`up`) | Caída por 1 min | Correo |
+| Trabajos en la cola | Negocio | redis-exporter | > 20 por 2 min | Correo |
 | Trabajos creados / rechazados | Negocio | `/metrics` de la API | — | — |
 | Ahorro estimado (USD/mes) | Negocio | PostgreSQL (tabla `reportes`) | — | — |
 
@@ -60,8 +60,8 @@ Requisito: clúster k3s con el namespace `finops` (`k8s/00-namespace.yaml`) y el
 Secret `finops-secret` ya creados por el área 1.
 
 ```bash
-# 1. Secrets del monitoreo (token de Telegram y clave de Grafana)
-TELEGRAM_BOT_TOKEN='...' TELEGRAM_CHAT_ID='...' GRAFANA_PASSWORD='...' \
+# 1. Secrets del monitoreo (Gmail para las alertas y clave de Grafana)
+ALERTA_GMAIL_USUARIO='...@gmail.com' ALERTA_GMAIL_CLAVE='...' GRAFANA_PASSWORD='...' \
   ./scripts/crear-secret-monitoreo.sh
 
 # 2. Manifiestos del área 5
@@ -74,9 +74,10 @@ kubectl -n finops port-forward svc/finops-grafana 3000:3000
 # abrir http://localhost:3000
 ```
 
-Cómo obtener el token y el chat de Telegram (gratis): hablar con `@BotFather`,
-enviar `/newbot` y copiar el token; escribirle un mensaje al bot y abrir
-`https://api.telegram.org/bot<TOKEN>/getUpdates` para ver el `chat id`.
+Cómo obtener la contraseña de aplicación de Gmail (gratis): activar la
+verificación en dos pasos en la cuenta de Google, abrir
+https://myaccount.google.com/apppasswords, ponerle un nombre y copiar las 16
+letras. No es la contraseña normal y se puede borrar cuando se quiera.
 
 ## 6. Cómo demostrarlo
 
@@ -86,7 +87,7 @@ enviar `/newbot` y copiar el token; escribirle un mensaje al bot y abrir
 4. Al terminar la carga, mostrar cómo bajan de a una hasta 1.
 5. Para la alerta de la cola: `kubectl -n finops scale deploy finops-worker --replicas=0`,
    esperar a que el pod desaparezca, enviar más de 20 trabajos a `POST /api/jobs`
-   y esperar 2 minutos. Llega a Telegram "ColaAcumulada". Al terminar:
+   y esperar 2 minutos. Llega un correo "[FinOps] FIRING: ColaAcumulada". Al terminar:
    `kubectl -n finops scale deploy finops-worker --replicas=1`.
 
 ## 7. Scheduling (tema 13)

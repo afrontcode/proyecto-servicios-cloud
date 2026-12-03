@@ -1,9 +1,9 @@
 # Alertmanager — ÁREA 5 (monitoreo).
 #
-# Recibe las alertas de Prometheus (reglas en 70-prometheus.yaml) y las envía a
-# Telegram. Telegram es gratuito: solo hace falta un bot (@BotFather).
+# Recibe las alertas de Prometheus (reglas en 70-prometheus.yaml) y las envía
+# por correo con Gmail (gratis): hace falta una contraseña de aplicación.
 #
-# La configuración contiene el token del bot, así que NO está en este archivo:
+# La configuración contiene esa contraseña, así que NO está en este archivo:
 # vive en el Secret 'finops-alertmanager', que crea
 #
 #     ./scripts/crear-secret-monitoreo.sh

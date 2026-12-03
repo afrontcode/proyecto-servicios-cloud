@@ -2,51 +2,60 @@
 # Crea los Secrets del monitoreo (ÁREA 5) SIN escribirlos en ningún archivo
 # versionado — criterio 5 de la rúbrica: "ningún secreto subido".
 #
-#   finops-alertmanager : configuración de Alertmanager con el bot de Telegram
+#   finops-alertmanager : configuración de Alertmanager con el envío por Gmail
 #   finops-grafana      : usuario y contraseña de administración de Grafana
 #
 # Variables (del entorno, o de .env si existe):
-#   TELEGRAM_BOT_TOKEN  token que entrega @BotFather        (obligatorio)
-#   TELEGRAM_CHAT_ID    id numérico del chat que recibe     (obligatorio)
-#   GRAFANA_USER        por defecto: admin
-#   GRAFANA_PASSWORD    por defecto: se pide cambiarla
+#   ALERTA_GMAIL_USUARIO   cuenta Gmail que ENVÍA las alertas      (obligatorio)
+#   ALERTA_GMAIL_CLAVE     contraseña de aplicación de esa cuenta   (obligatorio)
+#   ALERTA_CORREO_DESTINO  correo que las RECIBE (por defecto, el mismo remitente)
+#   GRAFANA_USER           por defecto: admin
+#   GRAFANA_PASSWORD       contraseña de Grafana                    (obligatorio)
 #
-#   TELEGRAM_BOT_TOKEN='123:abc' TELEGRAM_CHAT_ID='987654' \
+#   ALERTA_GMAIL_USUARIO='tu@gmail.com' ALERTA_GMAIL_CLAVE='abcd efgh ijkl mnop' \
 #   GRAFANA_PASSWORD='una-clave' ./scripts/crear-secret-monitoreo.sh
 #
-# Cómo obtener los datos de Telegram (gratis):
-#   1. Hablar con @BotFather, enviar /newbot y copiar el token.
-#   2. Enviarle un mensaje cualquiera al bot nuevo.
-#   3. Abrir https://api.telegram.org/bot<TOKEN>/getUpdates y copiar "chat":{"id":...}
+# Cómo obtener la contraseña de aplicación de Gmail (gratis):
+#   1. Tener activada la verificación en dos pasos en la cuenta de Google.
+#   2. Abrir https://myaccount.google.com/apppasswords
+#   3. Ponerle un nombre (por ejemplo "finops") y copiar las 16 letras.
+#   No es la contraseña normal de Gmail: se puede borrar cuando se quiera.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 [ -f .env ] && . ./.env
 
-: "${TELEGRAM_BOT_TOKEN:?Falta TELEGRAM_BOT_TOKEN (ver instrucciones al inicio del script)}"
-: "${TELEGRAM_CHAT_ID:?Falta TELEGRAM_CHAT_ID (ver instrucciones al inicio del script)}"
-GRAFANA_USER="${GRAFANA_USER:-admin}"
+: "${ALERTA_GMAIL_USUARIO:?Falta ALERTA_GMAIL_USUARIO (ver instrucciones al inicio del script)}"
+: "${ALERTA_GMAIL_CLAVE:?Falta ALERTA_GMAIL_CLAVE (ver instrucciones al inicio del script)}"
 : "${GRAFANA_PASSWORD:?Falta GRAFANA_PASSWORD: elige una contraseña para Grafana}"
+DESTINO="${ALERTA_CORREO_DESTINO:-$ALERTA_GMAIL_USUARIO}"
+CLAVE_SIN_ESPACIOS="${ALERTA_GMAIL_CLAVE// /}"
+GRAFANA_USER="${GRAFANA_USER:-admin}"
 
 CONFIG=$(mktemp)
 trap 'rm -f "$CONFIG"' EXIT
 
 cat > "$CONFIG" <<EOF
+global:
+  smtp_smarthost: smtp.gmail.com:587
+  smtp_from: "${ALERTA_GMAIL_USUARIO}"
+  smtp_auth_username: "${ALERTA_GMAIL_USUARIO}"
+  smtp_auth_password: "${CLAVE_SIN_ESPACIOS}"
+  smtp_require_tls: true
 route:
-  receiver: telegram
+  receiver: correo
   group_by: [alertname]
   group_wait: 10s
   group_interval: 1m
   repeat_interval: 1h
 receivers:
-  - name: telegram
-    telegram_configs:
-      - bot_token: "${TELEGRAM_BOT_TOKEN}"
-        chat_id: ${TELEGRAM_CHAT_ID}
-        parse_mode: ""
+  - name: correo
+    email_configs:
+      - to: "${DESTINO}"
         send_resolved: true
-        message: |-
-          [{{ .Status | toUpper }}] {{ .CommonLabels.alertname }}
+        headers:
+          Subject: '[FinOps] {{ .Status | toUpper }}: {{ .CommonLabels.alertname }}'
+        text: |-
           {{ range .Alerts }}{{ .Annotations.resumen }}
           {{ .Annotations.detalle }}
           {{ end }}
