@@ -1,0 +1,72 @@
+{
+  "nombre": "flota-demo",
+  "aplicar_horario": true,
+  "recursos": [
+    {
+      "tipo": "instancia",
+      "id": "web-dev-01",
+      "instance_type": "t3.small",
+      "horas_encendido_mes": 730
+    },
+    {
+      "tipo": "instancia",
+      "id": "api-dev-01",
+      "instance_type": "t3.small",
+      "horas_encendido_mes": 730
+    },
+    {
+      "tipo": "instancia",
+      "id": "qa-test-01",
+      "instance_type": "t3.micro",
+      "horas_encendido_mes": 730
+    },
+    {
+      "tipo": "instancia",
+      "id": "qa-test-02",
+      "instance_type": "t3.small",
+      "horas_encendido_mes": 730
+    },
+    {
+      "tipo": "instancia",
+      "id": "batch-dev-01",
+      "instance_type": "t3.micro",
+      "horas_encendido_mes": 730
+    },
+    {
+      "tipo": "instancia",
+      "id": "etl-test-01",
+      "instance_type": "t3.micro",
+      "horas_encendido_mes": 730
+    },
+    {
+      "tipo": "instancia",
+      "id": "web-prod-01",
+      "instance_type": "t3.micro",
+      "horas_encendido_mes": 730
+    },
+    {
+      "tipo": "instancia",
+      "id": "api-prod-01",
+      "instance_type": "t3.small",
+      "horas_encendido_mes": 730
+    },
+    {
+      "tipo": "volumen",
+      "id": "vol-huerfano-web",
+      "size_gb": 1,
+      "huerfano": true
+    },
+    {
+      "tipo": "volumen",
+      "id": "vol-huerfano-qa",
+      "size_gb": 1,
+      "huerfano": true
+    },
+    {
+      "tipo": "volumen",
+      "id": "vol-huerfano-datos",
+      "size_gb": 1,
+      "huerfano": true
+    }
+  ]
+}
