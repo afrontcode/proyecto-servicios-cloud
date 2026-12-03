@@ -1,0 +1,147 @@
+# Scheduling automático de instancias EC2 — ÁREA 5 (tema 13: FinOps).
+#
+# Dos CronJobs que aplican el horario laboral de k8s/01-configmap.yaml
+# (08:00 a 20:00, lunes a viernes):
+#   - finops-apagar  : todos los días laborables a las 20:00
+#   - finops-encender: todos los días laborables a las 08:00
+# Como solo se enciende de lunes a viernes, las instancias también pasan
+# apagadas los fines de semana. Eso es lo que genera el ahorro.
+#
+# Qué instancias toca: SOLO las que tengan los dos tags
+#       Project  = finops-demo
+#       Schedule = office-hours
+# La EC2 del clúster k3s NO lleva el tag Schedule, así que nunca se apaga a sí
+# misma. Para incluir una instancia en el horario basta con ponerle el tag.
+#
+# SEGURO POR DEFECTO: DRY_RUN="true" hace que AWS solo valide el permiso y no
+# apague nada. Para activarlo de verdad hay que cambiar DRY_RUN a "false".
+#
+# Herramienta: AWS CLI oficial (imagen pública, gratis). Las credenciales las
+# toma del rol de la EC2 (no hay claves en el repositorio). Requisitos de la
+# plataforma (área 1): el rol necesita ec2:DescribeInstances, ec2:StopInstances
+# y ec2:StartInstances, y la instancia debe permitir 2 saltos de metadatos
+# (http_put_response_hop_limit = 2) para que un pod alcance el rol.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: finops-apagar
+  namespace: finops
+  labels:
+    app: finops-scheduler
+    project: finops-demo
+spec:
+  schedule: "0 20 * * 1-5"
+  timeZone: "America/Lima"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app: finops-scheduler
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: aws-cli
+              image: amazon/aws-cli:2.17.0
+              command: ["/bin/sh", "-c"]
+              args:
+                - |
+                  set -u
+                  ESTADO=running
+                  ACCION=stop-instances
+                  FLAG=""
+                  [ "$DRY_RUN" = "true" ] && FLAG="--dry-run"
+                  IDS=$(aws ec2 describe-instances \
+                    --filters "Name=tag:Project,Values=finops-demo" \
+                              "Name=tag:Schedule,Values=office-hours" \
+                              "Name=instance-state-name,Values=$ESTADO" \
+                    --query 'Reservations[].Instances[].InstanceId' --output text)
+                  if [ -z "$IDS" ]; then
+                    echo "No hay instancias en estado $ESTADO con el tag Schedule=office-hours."
+                    exit 0
+                  fi
+                  echo "Instancias: $IDS (DRY_RUN=$DRY_RUN)"
+                  SALIDA=$(aws ec2 $ACCION $FLAG --instance-ids $IDS 2>&1); CODIGO=$?
+                  echo "$SALIDA"
+                  # En modo prueba AWS responde "DryRunOperation" (código 254): es el éxito esperado.
+                  if [ "$CODIGO" -ne 0 ] && echo "$SALIDA" | grep -q DryRunOperation; then exit 0; fi
+                  exit "$CODIGO"
+              env:
+                - name: AWS_DEFAULT_REGION
+                  value: us-east-2
+                - name: DRY_RUN
+                  value: "true"
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 64Mi
+                limits:
+                  cpu: 200m
+                  memory: 192Mi
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: finops-encender
+  namespace: finops
+  labels:
+    app: finops-scheduler
+    project: finops-demo
+spec:
+  schedule: "0 8 * * 1-5"
+  timeZone: "America/Lima"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app: finops-scheduler
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: aws-cli
+              image: amazon/aws-cli:2.17.0
+              command: ["/bin/sh", "-c"]
+              args:
+                - |
+                  set -u
+                  ESTADO=stopped
+                  ACCION=start-instances
+                  FLAG=""
+                  [ "$DRY_RUN" = "true" ] && FLAG="--dry-run"
+                  IDS=$(aws ec2 describe-instances \
+                    --filters "Name=tag:Project,Values=finops-demo" \
+                              "Name=tag:Schedule,Values=office-hours" \
+                              "Name=instance-state-name,Values=$ESTADO" \
+                    --query 'Reservations[].Instances[].InstanceId' --output text)
+                  if [ -z "$IDS" ]; then
+                    echo "No hay instancias en estado $ESTADO con el tag Schedule=office-hours."
+                    exit 0
+                  fi
+                  echo "Instancias: $IDS (DRY_RUN=$DRY_RUN)"
+                  SALIDA=$(aws ec2 $ACCION $FLAG --instance-ids $IDS 2>&1); CODIGO=$?
+                  echo "$SALIDA"
+                  if [ "$CODIGO" -ne 0 ] && echo "$SALIDA" | grep -q DryRunOperation; then exit 0; fi
+                  exit "$CODIGO"
+              env:
+                - name: AWS_DEFAULT_REGION
+                  value: us-east-2
+                - name: DRY_RUN
+                  value: "true"
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 64Mi
+                limits:
+                  cpu: 200m
+                  memory: 192Mi

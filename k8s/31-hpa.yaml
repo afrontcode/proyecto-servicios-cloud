@@ -1,0 +1,55 @@
+# HorizontalPodAutoscaler de la API — ÁREA 5 (escalabilidad y monitoreo).
+#
+# Es el HPA que anuncia el comentario de k8s/30-api-deployment.yaml. Ajusta el
+# número de réplicas de finops-api entre 1 y 4 según el uso de CPU.
+#
+# Requisitos (ya cumplidos):
+#   - metrics-server: k3s lo trae instalado de fábrica, sin costo adicional.
+#   - resources.requests.cpu en el Deployment (100m): el HPA calcula el
+#     porcentaje de uso contra ese valor, no contra el límite.
+#
+# Por qué 1 a 4 réplicas:
+#   El clúster es un solo nodo t3.medium (2 vCPU, 4 GB) que también aloja
+#   PostgreSQL, Redis, el worker y el monitoreo. Cuatro réplicas de la API
+#   (4 x 100m de CPU solicitada) caben con holgura; más réplicas solo
+#   competirían por la misma CPU del nodo. Aquí se escalan PODS, no nodos: un
+#   Auto Scaling Group no aplica porque no hay un grupo de nodos que crecer.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: finops-api
+  namespace: finops
+  labels:
+    app: finops-api
+    project: finops-demo
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: finops-api
+  minReplicas: 1
+  maxReplicas: 4
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70   # 70 % de los 100m solicitados = 70m por pod
+  behavior:
+    # Sube rápido: ante un pico se pueden sumar hasta 2 pods cada 30 s.
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies:
+        - type: Pods
+          value: 2
+          periodSeconds: 30
+      selectPolicy: Max
+    # Baja con calma: se espera 2 minutos de CPU baja y luego se retira 1 pod
+    # por minuto. Evita oscilar (subir y bajar) cuando la carga es irregular.
+    scaleDown:
+      stabilizationWindowSeconds: 120
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 60

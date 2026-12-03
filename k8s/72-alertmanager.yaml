@@ -1,0 +1,84 @@
+# Alertmanager — ÁREA 5 (monitoreo).
+#
+# Recibe las alertas de Prometheus (reglas en 70-prometheus.yaml) y las envía
+# por correo con Gmail (gratis): hace falta una contraseña de aplicación.
+#
+# La configuración contiene esa contraseña, así que NO está en este archivo:
+# vive en el Secret 'finops-alertmanager', que crea
+#
+#     ./scripts/crear-secret-monitoreo.sh
+#
+# Hay que ejecutarlo ANTES de aplicar este manifiesto.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: finops-alertmanager
+  namespace: finops
+  labels:
+    app: finops-alertmanager
+    project: finops-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: finops-alertmanager
+  template:
+    metadata:
+      labels:
+        app: finops-alertmanager
+        project: finops-demo
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+      containers:
+        - name: alertmanager
+          image: prom/alertmanager:v0.27.0
+          args:
+            - --config.file=/etc/alertmanager/alertmanager.yml
+            - --storage.path=/alertmanager
+          ports:
+            - name: web
+              containerPort: 9093
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          readinessProbe:
+            httpGet:
+              path: /-/ready
+              port: web
+            periodSeconds: 10
+            timeoutSeconds: 3
+          volumeMounts:
+            - name: config
+              mountPath: /etc/alertmanager
+              readOnly: true
+            - name: datos
+              mountPath: /alertmanager
+      volumes:
+        - name: config
+          secret:
+            secretName: finops-alertmanager
+        - name: datos
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: finops-alertmanager
+  namespace: finops
+  labels:
+    app: finops-alertmanager
+    project: finops-demo
+spec:
+  type: ClusterIP
+  selector:
+    app: finops-alertmanager
+  ports:
+    - name: web
+      port: 9093
+      targetPort: web
