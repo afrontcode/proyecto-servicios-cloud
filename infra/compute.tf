@@ -35,6 +35,49 @@ resource "aws_iam_role_policy_attachment" "ssm" {
   policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
 }
 
+# --- Permisos para el scheduler del area 5 (apagado/encendido automatico) ---
+#
+# Los CronJobs de k8s/80-cronjob-scheduler.yaml ejecutan el aws-cli DENTRO del
+# clúster y toman las credenciales del rol de esta EC2 por IMDS (de ahi el
+# hop_limit = 2 de mas abajo). No hay claves de acceso en ninguna parte.
+#
+# Minimo privilegio: apagar y encender solo se permite sobre instancias que
+# lleven LOS DOS tags. La EC2 del k3s recibe Project=finops-demo por el
+# default_tags de versions.tf, pero NUNCA Schedule=office-hours, asi que este
+# rol no puede apagarse a si mismo ni aunque el filtro del CronJob falle.
+resource "aws_iam_role_policy" "ec2_scheduler" {
+  count = var.enable_compute ? 1 : 0
+
+  name_prefix = "finops-scheduler-"
+  role        = aws_iam_role.ec2_ssm[0].id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid    = "VerInstancias"
+        Effect = "Allow"
+        Action = "ec2:DescribeInstances"
+        # DescribeInstances no admite permisos por recurso: solo "*". El
+        # filtrado por tags lo hace la consulta del CronJob.
+        Resource = "*"
+      },
+      {
+        Sid      = "ApagarYEncenderSoloLasDelHorario"
+        Effect   = "Allow"
+        Action   = ["ec2:StopInstances", "ec2:StartInstances"]
+        Resource = "*"
+        Condition = {
+          StringEquals = {
+            "aws:ResourceTag/Project"  = "finops-demo"
+            "aws:ResourceTag/Schedule" = "office-hours"
+          }
+        }
+      }
+    ]
+  })
+}
+
 resource "aws_iam_instance_profile" "ec2" {
   count = var.enable_compute ? 1 : 0
 
@@ -70,6 +113,13 @@ resource "aws_instance" "k3s" {
 
   metadata_options {
     http_tokens = "required"
+
+    # 2 saltos, no el default de 1. Un proceso del host alcanza IMDS en un
+    # salto, pero un POD sale por la red del contenedor y consume uno extra:
+    # con el default, el aws-cli de los CronJobs del area 5
+    # (k8s/80-cronjob-scheduler.yaml) no obtiene credenciales y falla incluso
+    # en modo DRY_RUN. http_tokens sigue en "required" (IMDSv2).
+    http_put_response_hop_limit = 2
   }
 
   root_block_device {
