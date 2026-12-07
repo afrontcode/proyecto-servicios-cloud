@@ -57,14 +57,20 @@ if ! grep -q "$UUID" /etc/fstab; then
 fi
 mount -a
 
-# Directorio donde el provisioner local-path de k3s guardara los volumenes.
-# Sin esto, local-path usa /var/lib/rancher/k3s/storage, que esta en el DISCO
-# RAIZ: el PVC de PostgreSQL acabaria ahi y este EBS se quedaria vacio sin que
-# nadie lo note. Reapuntarlo es parte de la configuracion de k3s (area 1).
-mkdir -p "$PUNTO_MONTAJE/storage"
-
-echo "Volumen listo en $PUNTO_MONTAJE:"
-df -h "$PUNTO_MONTAJE"
+# COMPROBACION CRITICA: /mnt/pgdata tiene que ser el EBS montado de verdad.
+#
+# El PersistentVolume de k8s/10-postgres.yaml es un hostPath a esta ruta con
+# type: DirectoryOrCreate (lo necesita para funcionar tambien en k3d local). El
+# efecto secundario es que, si el EBS no monto, Kubernetes crea el directorio en
+# el DISCO RAIZ y Postgres escribe ahi en silencio: la base funcionaria y los
+# datos moririan con la instancia. Mejor enterarse aqui que en la demo.
+if mountpoint -q "$PUNTO_MONTAJE"; then
+  echo "OK: $PUNTO_MONTAJE es el EBS montado"
+  df -h "$PUNTO_MONTAJE"
+else
+  echo "ERROR: $PUNTO_MONTAJE NO es un punto de montaje."
+  echo "ERROR: NO instalar k3s ni aplicar k8s/10-postgres.yaml hasta arreglarlo."
+fi
 
 # ===================================================================
 # k3s — PENDIENTE
@@ -74,9 +80,10 @@ df -h "$PUNTO_MONTAJE"
 #   1. sudo dnf install -y iptables   (k3s lo necesita en AL2023)
 #   2. curl -sfL https://get.k3s.io | sh -
 #   3. sudo kubectl get nodes          (debe salir Ready)
-#   4. Reapuntar local-path a /mnt/pgdata/storage editando el ConfigMap
-#      local-path-config en kube-system, y reiniciar su deployment.
-#   5. sudo cat /etc/rancher/k3s/k3s.yaml   -> kubeconfig para el tunel SSM
+#   4. sudo cat /etc/rancher/k3s/k3s.yaml   -> kubeconfig para el tunel SSM
+#
+# Ya NO hace falta reapuntar el provisioner local-path: el PV de Postgres es
+# estatico y apunta a /mnt/pgdata directamente.
 #
 # Anotar la salida de cada paso antes de pegarlo aqui.
 # ===================================================================
