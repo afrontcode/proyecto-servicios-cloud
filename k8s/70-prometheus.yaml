@@ -31,6 +31,37 @@ rules:
   - nonResourceURLs: ["/metrics", "/metrics/cadvisor"]
     verbs: ["get"]
 ---
+# Descubrimiento de los pods de la API (kubernetes_sd_configs role: endpoints).
+# Va en un Role del namespace finops, no en el ClusterRole: Prometheus solo
+# necesita mirar dentro de su propio namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: finops-prometheus-sd
+  namespace: finops
+  labels:
+    project: finops-demo
+rules:
+  - apiGroups: [""]
+    resources: ["endpoints", "services", "pods"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: finops-prometheus-sd
+  namespace: finops
+  labels:
+    project: finops-demo
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: finops-prometheus-sd
+subjects:
+  - kind: ServiceAccount
+    name: prometheus
+    namespace: finops
+---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
@@ -68,10 +99,30 @@ data:
             - targets: ["finops-alertmanager:9093"]
 
     scrape_configs:
+      # Una serie por POD, no por Service. Raspar el ClusterIP
+      # (finops-api:8000) funciona con 1 réplica, pero el HPA llega a 4: cada
+      # scrape caería en un pod distinto y todas las muestras se guardarían
+      # bajo la misma etiqueta instance. Los contadores subirían y bajarían
+      # según el pod que tocó y rate() leería cada bajada como un reinicio de
+      # contador, justo durante la demo del autoescalado.
       - job_name: finops-api
         metrics_path: /metrics
-        static_configs:
-          - targets: ["finops-api:8000"]
+        kubernetes_sd_configs:
+          - role: endpoints
+            namespaces:
+              names: [finops]
+        relabel_configs:
+          # Solo los endpoints del Service finops-api en su puerto http.
+          - source_labels:
+              - __meta_kubernetes_service_name
+              - __meta_kubernetes_endpoint_port_name
+            action: keep
+            regex: finops-api;http
+          # instance = nombre del pod, para poder distinguir las réplicas.
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: instance
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
 
       # CPU, memoria y red por pod (cAdvisor), vía el API server de k3s.
       - job_name: cadvisor
@@ -106,9 +157,15 @@ data:
     groups:
       - name: finops
         rules:
-          # La API no responde: Prometheus no puede leer /metrics.
+          # La API no responde: ningún pod sirve /metrics.
+          #
+          # absent(... == 1) y no 'up == 0': los pods se descubren
+          # dinámicamente, así que si TODAS las réplicas desaparecen (o ninguna
+          # pasa el readiness) no quedan series 'up' que valgan 0 y un
+          # 'up == 0' no se dispararía nunca. absent() vale 1 cuando el vector
+          # queda vacío, y así cubre los dos casos: pods caídos y sin pods.
           - alert: ApiCaida
-            expr: up{job="finops-api"} == 0
+            expr: absent(up{job="finops-api"} == 1)
             for: 1m
             labels:
               severidad: critica

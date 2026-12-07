@@ -51,6 +51,11 @@ Todo es software libre y gratuito. No se usa ningún servicio de pago de AWS
 | Trabajos creados / rechazados | Negocio | `/metrics` de la API | — | — |
 | Ahorro estimado (USD/mes) | Negocio | PostgreSQL (tabla `reportes`) | — | — |
 
+Prometheus raspa la API **pod por pod** (`kubernetes_sd_configs`, `role:
+endpoints`), no por el ClusterIP del Service: con el HPA en varias réplicas,
+raspar el Service mezclaría los contadores de pods distintos en una sola serie
+y `rate()` leería cada cambio de pod como un reinicio de contador.
+
 El dashboard se llama **FinOps — Escalabilidad y monitoreo** y se abre solo al
 entrar a Grafana.
 
@@ -103,9 +108,20 @@ de verdad se cambia a `"false"`.
 Ahorro esperado: una instancia encendida solo 12 h × 5 días = 60 de 168 h
 semanales (**≈ 64 % menos horas**) frente a tenerla 24/7.
 
-Necesita de la plataforma (área 1): permisos `ec2:DescribeInstances`,
-`ec2:StopInstances` y `ec2:StartInstances` en el rol de la EC2, y
-`http_put_response_hop_limit = 2` en la instancia para que un pod use ese rol.
+Lo que necesitaba de la plataforma (área 1) ya está en `infra/compute.tf`:
+
+- `aws_iam_role_policy.ec2_scheduler`: `ec2:DescribeInstances` y, condicionados
+  a los tags `Project=finops-demo` + `Schedule=office-hours`, `ec2:StopInstances`
+  y `ec2:StartInstances`. Con esa condición el rol no puede apagar la EC2 del
+  k3s ni aunque el filtro del CronJob falle.
+- `http_put_response_hop_limit = 2` en `metadata_options`: sin esto el aws-cli
+  del pod no obtiene credenciales por IMDS y el CronJob falla incluso en
+  `DRY_RUN`.
+
+**Pendiente para la demo:** todavía ninguna instancia lleva el tag
+`Schedule=office-hours`, así que los dos CronJobs responden "No hay instancias
+en estado … con el tag Schedule=office-hours" y terminan bien sin hacer nada.
+Para mostrarlo hace falta una instancia de sacrificio con los dos tags.
 
 ## 8. Límites conocidos
 
@@ -117,7 +133,7 @@ Necesita de la plataforma (área 1): permisos `ec2:DescribeInstances`,
   bajo carga y volvió a 1; Prometheus lee los 5 orígenes; Grafana carga el
   dashboard y sus dos fuentes de datos; la alerta de la cola se dispara en
   Alertmanager. Falta probarlos en la EC2 real.
-- El panel de ahorro lee la tabla `reportes`. Si esa tabla no existe en
-  PostgreSQL (hay que aplicar `src/sql/schema.sql`, área 3), el panel muestra
-  error hasta que exista.
+- El panel de ahorro lee la tabla `reportes`. Ya no hace falta aplicarla a
+  mano: `k8s/10-postgres.yaml` la crea al inicializar la base mediante el
+  ConfigMap `finops-postgres-initdb`.
 - El scheduler no se probó contra AWS: sigue en modo prueba (`DRY_RUN=true`).

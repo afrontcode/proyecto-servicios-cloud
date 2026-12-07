@@ -1,3 +1,94 @@
+# PostgreSQL — almacenamiento persistente y carga del esquema.
+#
+# Dos decisiones que conviene saber defender en la sustentacion:
+#
+# 1. El volumen NO usa el provisioner dinamico local-path de k3s. Ese guarda en
+#    /var/lib/rancher/k3s/storage, que esta en el disco raiz de la EC2: el EBS
+#    se quedaria vacio y los datos moririan con la instancia. Aqui el
+#    PersistentVolume es estatico y apunta a /mnt/pgdata, que es donde
+#    infra/user_data_k3s.sh monta el EBS.
+# 2. El esquema se carga desde un ConfigMap montado en
+#    /docker-entrypoint-initdb.d. La imagen oficial de postgres ejecuta todo lo
+#    que haya ahi la PRIMERA vez que inicializa el directorio de datos.
+---
+# StorageClass sin provisioner: no crea volumenes, solo da nombre al
+# almacenamiento estatico. WaitForFirstConsumer evita que el PVC se ligue
+# antes de que exista el pod que lo va a usar.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: finops-ebs
+  labels:
+    project: finops-demo
+provisioner: kubernetes.io/no-provisioner
+volumeBindingMode: WaitForFirstConsumer
+reclaimPolicy: Retain
+
+---
+# El volumen real. 8Gi = var.data_volume_gb de infra/variables.tf.
+#
+# type: DirectoryOrCreate para que el mismo manifiesto funcione en k3d local,
+# donde no hay ningun EBS. En la EC2 eso tiene un riesgo: si el EBS no monto,
+# Kubernetes crearia /mnt/pgdata en el disco raiz y Postgres escribiria ahi en
+# silencio. Por eso user_data_k3s.sh comprueba con 'mountpoint' que la ruta sea
+# el EBS de verdad antes de que se instale k3s.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: finops-postgres-pv
+  labels:
+    project: finops-demo
+spec:
+  capacity:
+    storage: 8Gi
+  accessModes:
+    - ReadWriteOnce
+  # Retain: borrar el PVC no borra los datos del EBS.
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: finops-ebs
+  hostPath:
+    path: /mnt/pgdata
+    type: DirectoryOrCreate
+
+---
+# Esquema inicial. Copia EXACTA de src/sql/schema.sql, que sigue siendo la
+# fuente de verdad. Para regenerar este bloque tras cambiar el esquema:
+#
+#   kubectl create configmap finops-postgres-initdb -n finops \
+#     --from-file=schema.sql=src/sql/schema.sql \
+#     --dry-run=client -o yaml
+#
+# El entrypoint de postgres solo corre esto cuando PGDATA esta vacio. Si el EBS
+# ya tiene una base inicializada sin la tabla, aplicarlo a mano (es idempotente
+# por el IF NOT EXISTS):
+#
+#   kubectl exec -n finops deploy/finops-postgres -- \
+#     psql -U "$POSTGRES_USER" -d finops -f /docker-entrypoint-initdb.d/schema.sql
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: finops-postgres-initdb
+  namespace: finops
+  labels:
+    project: finops-demo
+data:
+  schema.sql: |
+    CREATE TABLE IF NOT EXISTS reportes (
+        id UUID PRIMARY KEY,
+        nombre VARCHAR(60) NOT NULL,
+        costo_actual_usd_mes NUMERIC(12,2) NOT NULL,
+        costo_optimizado_usd_mes NUMERIC(12,2) NOT NULL,
+        ahorro_usd_mes NUMERIC(12,2) NOT NULL,
+        ahorro_pct NUMERIC(5,2) NOT NULL,
+        completado_en TIMESTAMPTZ NOT NULL
+    );
+
+---
+# volumeName liga este PVC al PV de arriba y a ningun otro. OJO: si ya se
+# aplico la version anterior de este PVC (la que usaba local-path), hay que
+# borrarlo antes porque storageClassName y volumeName son inmutables:
+#
+#   kubectl delete pvc finops-postgres-pvc -n finops
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -8,9 +99,11 @@ metadata:
 spec:
   accessModes:
     - ReadWriteOnce
+  storageClassName: finops-ebs
+  volumeName: finops-postgres-pv
   resources:
     requests:
-      storage: 1Gi
+      storage: 8Gi
 
 ---
 apiVersion: apps/v1
@@ -52,11 +145,16 @@ spec:
                 secretKeyRef:
                   name: finops-secret
                   key: POSTGRES_PASSWORD
+            # Subdirectorio, no la raiz del montaje: XFS crea lost+found y
+            # initdb se niega a inicializar un directorio que no esta vacio.
             - name: PGDATA
               value: /mnt/pgdata/pgdata
           volumeMounts:
             - name: postgres-storage
               mountPath: /mnt/pgdata
+            - name: initdb
+              mountPath: /docker-entrypoint-initdb.d
+              readOnly: true
           readinessProbe:
             exec:
               command:
@@ -77,6 +175,9 @@ spec:
         - name: postgres-storage
           persistentVolumeClaim:
             claimName: finops-postgres-pvc
+        - name: initdb
+          configMap:
+            name: finops-postgres-initdb
 
 ---
 apiVersion: v1

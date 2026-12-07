@@ -536,7 +536,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "finops_api_dependencia_arriba",
+              "expr": "min by (dependencia) (finops_api_dependencia_arriba)",
               "legendFormat": "{{dependencia}}",
               "refId": "A"
             }
@@ -561,7 +561,7 @@ data:
             },
             "overrides": []
           },
-          "description": "1 = la dependencia responde, 0 = caída.",
+          "description": "1 = la dependencia responde, 0 = caída. Se toma el mínimo entre las réplicas: si una sola no alcanza Redis o Postgres, el panel ya lo marca.",
           "options": {
             "colorMode": "background",
             "graphMode": "none"
