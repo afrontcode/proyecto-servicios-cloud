@@ -28,6 +28,11 @@ output "k3s_instance_id" {
   value       = try(aws_instance.k3s[0].id, null)
 }
 
+output "scheduler_demo_instance_id" {
+  description = "ID de la instancia que apagan y encienden los CronJobs del area 5. null si enable_scheduler_demo = false."
+  value       = try(aws_instance.scheduler_demo[0].id, null)
+}
+
 output "postgres_ebs_id" {
   description = "ID del volumen EBS de datos de PostgreSQL."
   value       = try(aws_ebs_volume.postgres[0].id, null)

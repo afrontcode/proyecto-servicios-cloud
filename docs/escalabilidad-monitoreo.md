@@ -118,10 +118,23 @@ Lo que necesitaba de la plataforma (área 1) ya está en `infra/compute.tf`:
   del pod no obtiene credenciales por IMDS y el CronJob falla incluso en
   `DRY_RUN`.
 
-**Pendiente para la demo:** todavía ninguna instancia lleva el tag
-`Schedule=office-hours`, así que los dos CronJobs responden "No hay instancias
-en estado … con el tag Schedule=office-hours" y terminan bien sin hacer nada.
-Para mostrarlo hace falta una instancia de sacrificio con los dos tags.
+**La instancia objetivo.** `infra/compute.tf` crea
+`aws_instance.scheduler_demo`, una `t3.micro` que es la única del proyecto con
+el tag `Schedule=office-hours`. Viene desactivada (`enable_scheduler_demo =
+false`, ~0.0104 USD/h encendida) y se levanta solo para la demo:
+
+```bash
+cd infra && terraform apply -var enable_scheduler_demo=true
+```
+
+Sin ella los dos CronJobs responden "No hay instancias en estado … con el tag
+Schedule=office-hours" y terminan bien sin hacer nada.
+
+No se etiqueta el propio nodo de k3s en su lugar porque el CronJob corre
+**dentro** de ese nodo: el de las 20:00 apagaría el host que lo ejecuta y el de
+las 08:00 desaparecería con el clúster. Apagar el nodo de control tendría que
+venir de fuera (EventBridge Scheduler); este scheduler gobierna instancias de
+carga, que es lo que representa `finops-scheduler-demo`.
 
 ## 8. Límites conocidos
 

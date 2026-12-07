@@ -19,7 +19,10 @@ spec:
     spec:
       containers:
         - name: worker
-          image: finops-worker:v1
+          # Misma regla que la API (k8s/30-api-deployment.yaml): referencia
+          # completa del registro de docs/api-contrato.md §2, y IfNotPresent
+          # para que sirva igual la imagen importada en el nodo y la de GHCR.
+          image: ghcr.io/afrontcode/finops-worker:v1
           imagePullPolicy: IfNotPresent
           envFrom:
             - configMapRef:

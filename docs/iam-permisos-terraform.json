@@ -15,6 +15,9 @@
         "iam:DetachRolePolicy",
         "iam:ListAttachedRolePolicies",
         "iam:ListRolePolicies",
+        "iam:PutRolePolicy",
+        "iam:GetRolePolicy",
+        "iam:DeleteRolePolicy",
         "iam:PassRole"
       ],
       "Resource": "arn:aws:iam::<ID_DE_CUENTA>:role/finops-*"

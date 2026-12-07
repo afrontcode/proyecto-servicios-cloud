@@ -11,7 +11,13 @@
 #       Project  = finops-demo
 #       Schedule = office-hours
 # La EC2 del clúster k3s NO lleva el tag Schedule, así que nunca se apaga a sí
-# misma. Para incluir una instancia en el horario basta con ponerle el tag.
+# misma: el Job de las 20:00 corre dentro de ese clúster y apagaría su propio
+# host, y el de las 08:00 ya no existiría para encenderlo.
+#
+# La instancia que sí lleva los dos tags es finops-scheduler-demo, que crea
+# infra/compute.tf con enable_scheduler_demo = true. Sin ella estos CronJobs
+# terminan en éxito pero no tienen nada que apagar, y no hay evidencia del
+# criterio 3. Para incluir cualquier otra instancia basta con ponerle el tag.
 #
 # SEGURO POR DEFECTO: DRY_RUN="true" hace que AWS solo valide el permiso y no
 # apague nada. Para activarlo de verdad hay que cambiar DRY_RUN a "false".
