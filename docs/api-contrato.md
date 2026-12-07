@@ -20,7 +20,7 @@ nunca hace el trabajo pesado.
 | Imagen de la API | `ghcr.io/<org>/finops-api:v1` |
 | Imagen del worker | `ghcr.io/<org>/finops-worker:v1` |
 | Imagen del frontend | `ghcr.io/<org>/finops-frontend:v1` |
-| Prefijo de rutas de la API | `/api` (lo reescribe el Ingress del área 4) |
+| Prefijo de rutas de la API | `/api` (lo sirve la propia API; el Ingress **no** lo reescribe) |
 
 | Servicio | Nombre del Service | Puerto |
 |---|---|---|
@@ -515,22 +515,39 @@ endpoints y de capturar evidencia para el informe.
 `port-forward` es una **muleta de desarrollo, no la forma de exponer la API**.
 No hay que usarlo en la demo final.
 
-### 8.3 Desde fuera, de verdad — el Ingress del área 4
+### 8.3 Desde fuera, de verdad — el Ingress con TLS
 
-El Ingress enruta por path hacia los Services:
+Ya existe: `k8s/50-ingress.yaml`. Enruta por path hacia los Services:
 
-| Path | Destino |
-|---|---|
-| `/` | `finops-frontend:80` |
-| `/api` | `finops-api:8000` |
+| Path | Destino | Estado |
+|---|---|---|
+| `/api` | `finops-api:8000` | funcionando |
+| `/` | `finops-frontend:80` | comentado en el manifiesto; lo descomenta el área 4 cuando exista su Service |
 
-En k3d el clúster se creó mapeando el puerto 8080 del host al 80 del
-loadbalancer, así que una vez exista el Ingress la API queda en
-`http://localhost:8080/api/...` sin ningún túnel.
+**No hay `stripPrefix`, y no debe haberlo.** La API sirve `/api` por sí misma
+(`APIRouter(prefix="/api")`), así que reescribir el path la rompe. Es el error
+más fácil de cometer sobre este Ingress.
 
-En la EC2 no hay IP pública y el acceso es por **túnel SSM** hacia el puerto
-del Ingress (área 1, `docs/demo.md`). Es la misma idea que el `port-forward`,
-pero a nivel de instancia en vez de pod.
+**TLS.** Hay dos routers: el del puerto 80 solo redirige con un 301 al 443, y
+el del 443 termina el TLS con el Secret `finops-tls`. El certificado es
+autofirmado y lo crea `./scripts/crear-tls.sh`; no se versiona (criterio 5).
+Let's Encrypt no es viable sin dominio público ni IP pública.
+
+En k3d el clúster mapea el 8080 del host al 80 del loadbalancer, pero **no el
+443**. Para probar el HTTPS sin recrear el clúster:
+
+```bash
+./scripts/crear-tls.sh
+kubectl apply -f k8s/50-ingress.yaml
+kubectl port-forward -n kube-system svc/traefik 8443:443
+curl -k https://localhost:8443/api/health     # 200
+curl -I http://localhost:8080/api/health      # 301 -> https
+```
+
+En la EC2 no hay IP pública y el acceso es por **túnel SSM** hacia el 443 del
+Ingress: `./scripts/tunel-ssm.sh`, y después el mismo `curl` al 8443. Es la
+misma idea que el `port-forward`, pero a nivel de instancia en vez de pod.
+Requiere `session-manager-plugin` instalado en la máquina que abre el túnel.
 
 ---
 
@@ -570,15 +587,19 @@ lo tiene asignado. Exige:
 - observaciones del APF2 atendidas,
 - cada integrante responde al menos una pregunta técnica.
 
-### 10.2 Falta TLS en el Ingress — criterio 1
+### 10.2 Falta TLS en el Ingress — criterio 1 — RESUELTO
 
 La rúbrica exige para *Logrado* "exposición segura (Ingress o API Gateway con
 **TLS**)", y el nivel *En proceso* penaliza explícitamente los endpoints
 públicos sin TLS. El reparto solo pide al área 4 "Ingress con rutas por path".
 
-Afecta al criterio 1, que es del área 1, pero el archivo es del área 4: hay
-que coordinarlo. En k3s basta un `Secret` de tipo `kubernetes.io/tls` con un
-certificado autofirmado y el `tls:` del Ingress apuntándolo.
+Afecta al criterio 1, que es del área 1, pero el archivo está en el rango del
+área 4: hay que coordinarlo.
+
+**Resuelto por el área 1** en `k8s/50-ingress.yaml` y `scripts/crear-tls.sh`:
+Secret `kubernetes.io/tls` con certificado autofirmado, redirección 80 -> 443 y
+el `tls:` del Ingress apuntándolo. Ver §8.3. Al área 4 solo le queda
+descomentar la ruta `/` de su frontend.
 
 ### 10.3 El criterio 2 no pide validación de entrada
 

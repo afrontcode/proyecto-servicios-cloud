@@ -1,0 +1,113 @@
+# Exposición del proyecto con TLS — criterio 1 de la rúbrica
+# ("exposición mediante Ingress o API Gateway con TLS").
+#
+# El rango k8s/30-60 es del ÁREA 4, igual que 30-api-deployment.yaml. Este
+# archivo lo escribe el área 1 porque el criterio 1 se le califica a ella y el
+# TLS no estaba en el reparto de nadie (ver docs/api-contrato.md §10.2). La ruta
+# "/" hacia el frontend queda comentada abajo para que el área 4 solo tenga que
+# descomentarla cuando exista su Service.
+#
+# CONTROLADOR: Traefik, sin instalar nada. k3s lo trae de fábrica y k3d también
+# (IngressClass "traefik", ya presente en el clúster).
+#
+# TLS: certificado AUTOFIRMADO que crea ./scripts/crear-tls.sh. No se commitea
+# (criterio 5: "ningún secreto subido"). cert-manager con Let's Encrypt NO sirve
+# aquí: exige un dominio público y una validación entrante, y la instancia no
+# tiene IP pública ni DNS. El autofirmado cumple el requisito y la respuesta en
+# la sustentación es: el TLS termina en Traefik y al Ingress se llega por el
+# túnel SSM, así que el certificado nunca lo valida un navegador de internet.
+#
+# NO lleva stripPrefix: la API ya sirve bajo /api por sí misma
+# (APIRouter(prefix="/api") en src/api/main.py). Reescribir el path la rompería.
+#
+# CÓMO PROBARLO
+#   En k3d: el clúster mapea el 8080 del host al 80 del loadbalancer, pero NO el
+#   443. Para el HTTPS, sin recrear el clúster:
+#       kubectl port-forward -n kube-system svc/traefik 8443:443
+#       curl -k https://localhost:8443/api/health
+#       curl -I http://localhost:8080/api/health     # debe dar 301 a https
+#   En la EC2: ./scripts/tunel-ssm.sh y luego el mismo curl al 8443.
+---
+# Redirección 80 -> 443. Va SOLO en el router del entrypoint "web": aplicarla
+# también al de "websecure" provocaría un bucle de redirecciones.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: finops-https
+  namespace: finops
+  labels:
+    project: finops-demo
+spec:
+  redirectScheme:
+    scheme: https
+    permanent: true
+
+---
+# Router HTTPS (entrypoint websecure, puerto 443). Es el que sirve de verdad.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: finops
+  namespace: finops
+  labels:
+    project: finops-demo
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+spec:
+  ingressClassName: traefik
+  tls:
+    # Sin 'hosts' Traefik no cargaría el certificado en su almacén y serviría
+    # el suyo de fábrica. 'localhost' está en la lista porque es el nombre por
+    # el que se entra tanto por el túnel SSM como por el port-forward.
+    - secretName: finops-tls
+      hosts:
+        - finops.local
+        - localhost
+  rules:
+    # Sin 'host': la regla casa con cualquier cabecera Host. Es deliberado — el
+    # reparto ya avisaba de que pelear con el Host en vivo cuesta la demo.
+    - http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: finops-api
+                port:
+                  number: 8000
+          # --- ÁREA 4: descomentar cuando exista el Service del frontend ---
+          # - path: /
+          #   pathType: Prefix
+          #   backend:
+          #     service:
+          #       name: finops-frontend
+          #       port:
+          #         number: 80
+
+---
+# Router HTTP (entrypoint web, puerto 80): solo existe para redirigir al HTTPS.
+# El backend no se alcanza nunca, pero la especificación de Ingress obliga a
+# declarar uno.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: finops-redireccion
+  namespace: finops
+  labels:
+    project: finops-demo
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+    # Formato obligatorio: <namespace>-<nombre>@kubernetescrd
+    traefik.ingress.kubernetes.io/router.middlewares: finops-finops-https@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: finops-api
+                port:
+                  number: 8000
