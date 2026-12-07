@@ -59,6 +59,25 @@ variable "data_volume_gb" {
   default     = 8
 }
 
+variable "enable_scheduler_demo" {
+  description = <<-EOT
+    Crea una t3.micro etiquetada Schedule=office-hours para que los CronJobs
+    del área 5 tengan una instancia real que apagar y encender.
+
+    Por qué existe: el nodo de k3s NUNCA lleva ese tag (ver compute.tf), así
+    que sin esta instancia 'describe-instances' no devuelve nada y los
+    CronJobs terminan en éxito sin haber hecho nada — no hay evidencia del
+    criterio 3. Tampoco puede ser el propio nodo: el CronJob de las 20:00
+    apagaría el host que lo ejecuta y el de las 08:00 ya no existiría para
+    encenderlo.
+
+    Costo: ~0.0104 USD/hora mientras está encendida y ~0.64 USD/mes de disco
+    mientras está apagada. Déjala en false salvo durante la demo.
+  EOT
+  type        = bool
+  default     = false
+}
+
 variable "budget_limit_usd" {
   description = "Solo informativo: no crea ninguna alarma de presupuesto."
   type        = number

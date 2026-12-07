@@ -17,9 +17,9 @@ nunca hace el trabajo pesado.
 | Concepto | Valor |
 |---|---|
 | Namespace de Kubernetes | `finops` |
-| Imagen de la API | `ghcr.io/<org>/finops-api:v1` |
-| Imagen del worker | `ghcr.io/<org>/finops-worker:v1` |
-| Imagen del frontend | `ghcr.io/<org>/finops-frontend:v1` |
+| Imagen de la API | `ghcr.io/afrontcode/finops-api:v1` |
+| Imagen del worker | `ghcr.io/afrontcode/finops-worker:v1` |
+| Imagen del frontend | `ghcr.io/afrontcode/finops-frontend:v1` |
 | Prefijo de rutas de la API | `/api` (lo sirve la propia API; el Ingress **no** lo reescribe) |
 
 | Servicio | Nombre del Service | Puerto |

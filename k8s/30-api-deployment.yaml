@@ -34,11 +34,17 @@ spec:
         runAsUser: 1000
       containers:
         - name: api
-          image: finops-api:v1
-          # La imagen se inyecta al clúster con 'k3d image import' en local y
-          # se publica en GHCR para la EC2. Never evita que Kubernetes intente
-          # bajarla de un registro y falle con ImagePullBackOff.
-          imagePullPolicy: Never
+          # Referencia completa del registro, la misma que fija
+          # docs/api-contrato.md §2. Sin el prefijo del registro, Kubernetes
+          # la resolvía como docker.io/library/finops-api:v1, que no existe.
+          image: ghcr.io/afrontcode/finops-api:v1
+          # IfNotPresent, no Never: vale para los DOS caminos que ofrece
+          # scripts/publicar-imagenes.sh. Si la imagen ya está en el nodo
+          # ('k3d image import' en local, 'k3s ctr images import' en la EC2),
+          # no se baja nada; si no está, la trae de GHCR por el NAT. Con Never
+          # el pod moría en ErrImageNeverPull en cuanto faltaba el import a
+          # mano, que es exactamente lo que ocurría en la EC2.
+          imagePullPolicy: IfNotPresent
           ports:
             - name: http
               containerPort: 8000   # puerto del contrato §1

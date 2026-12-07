@@ -45,6 +45,9 @@ resource "aws_iam_role_policy_attachment" "ssm" {
 # lleven LOS DOS tags. La EC2 del k3s recibe Project=finops-demo por el
 # default_tags de versions.tf, pero NUNCA Schedule=office-hours, asi que este
 # rol no puede apagarse a si mismo ni aunque el filtro del CronJob falle.
+#
+# La instancia que SI lleva los dos tags es aws_instance.scheduler_demo, mas
+# abajo, que existe precisamente para darle un objetivo real al scheduler.
 resource "aws_iam_role_policy" "ec2_scheduler" {
   count = var.enable_compute ? 1 : 0
 
@@ -138,6 +141,50 @@ resource "aws_instance" "k3s" {
   tags = {
     Name = "finops-k3s"
     Role = "k3s-server"
+  }
+}
+
+# --- Instancia objetivo del scheduler del area 5 (criterio 3) ---
+#
+# Existe para que los CronJobs de k8s/80-cronjob-scheduler.yaml tengan algo que
+# apagar. Sin ella 'describe-instances' con el filtro Schedule=office-hours no
+# devuelve nada: los Jobs terminan en exito y no demuestran nada.
+#
+# Por que no se etiqueta el propio nodo de k3s en su lugar: el CronJob de las
+# 20:00 corre DENTRO del cluster, asi que apagaria el host que lo ejecuta, y el
+# de las 08:00 desapareceria junto con el cluster. El apagado del nodo de
+# control tendria que venir de fuera (EventBridge Scheduler); el scheduler del
+# area 5 gobierna instancias de carga, que es lo que esta representa.
+#
+# No lleva instance profile ni user_data: no necesita hacer nada, solo existir,
+# estar etiquetada y cambiar de estado. Tampoco necesita el NAT.
+resource "aws_instance" "scheduler_demo" {
+  count = var.enable_compute && var.enable_scheduler_demo ? 1 : 0
+
+  ami           = local.selected_ami
+  instance_type = "t3.micro" # fijo: es un objetivo inerte, no corre carga
+
+  subnet_id                   = aws_subnet.app[0].id
+  vpc_security_group_ids      = [aws_security_group.app[0].id]
+  associate_public_ip_address = false
+
+  metadata_options {
+    http_tokens = "required" # IMDSv2
+  }
+
+  root_block_device {
+    volume_size = 8
+    volume_type = "gp3"
+    encrypted   = true
+  }
+
+  tags = {
+    Name = "finops-scheduler-demo"
+    Role = "scheduler-target"
+
+    # El tag que la hace elegible para el apagado automatico. Es la unica
+    # instancia del proyecto que lo lleva.
+    Schedule = "office-hours"
   }
 }
 
