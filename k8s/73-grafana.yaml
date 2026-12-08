@@ -9,8 +9,10 @@
 # scripts/crear-secret-monitoreo.sh). Las credenciales de PostgreSQL se
 # reutilizan del Secret 'finops-secret' del área 1.
 #
-# Se expone como ClusterIP: para verlo, 'kubectl -n finops port-forward
-# svc/finops-grafana 3000:3000'. El Ingress lo publica el área 4.
+# Se expone de dos formas: el Service sigue siendo ClusterIP para el acceso
+# directo ('kubectl -n finops port-forward svc/finops-grafana 3000:3000', que
+# no necesita el Ingress ni TLS), y ademas se publica bajo /grafana en
+# k8s/50-ingress.yaml, detras del mismo certificado que la API.
 #
 apiVersion: v1
 kind: ConfigMap
@@ -898,6 +900,28 @@ spec:
               value: "false"
             - name: GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH
               value: /var/lib/grafana/dashboards/finops.json
+
+            # --- Publicacion bajo /grafana (ver k8s/50-ingress.yaml) ---
+            #
+            # Las dos van juntas: SERVE_FROM_SUB_PATH hace que Grafana sirva
+            # todas sus rutas bajo el prefijo, y ROOT_URL es de donde saca ese
+            # prefijo y las URL absolutas que genera (redirecciones, enlaces de
+            # los paneles). Si falta una de las dos, Grafana responde pero el
+            # CSS y el JS se piden desde la raiz y la interfaz sale en blanco.
+            #
+            # Asi NO hace falta stripPrefix en el Ingress: igual que la API
+            # (que sirve /api por si misma), Grafana sirve /grafana por si
+            # misma. Reescribir el path la romperia.
+            #
+            # El puerto 8443 esta fijo porque es por donde se entra siempre en
+            # este proyecto: el tunel de scripts/tunel-ssm.sh y el
+            # port-forward de Traefik usan los dos ese puerto. Si algun dia se
+            # entra por otro, hay que cambiar este valor o las redirecciones
+            # de Grafana apuntaran al puerto equivocado.
+            - name: GF_SERVER_ROOT_URL
+              value: https://localhost:8443/grafana/
+            - name: GF_SERVER_SERVE_FROM_SUB_PATH
+              value: "true"
           ports:
             - name: web
               containerPort: 3000
@@ -910,14 +934,22 @@ spec:
               memory: 256Mi
           readinessProbe:
             httpGet:
-              path: /api/health
+              # Con SERVE_FROM_SUB_PATH, Grafana ya no responde en
+              # /api/health: la ruta vive bajo el prefijo. Sin este cambio el
+              # pod recibe 404, nunca pasa a Ready y el Deployment se queda
+              # en 0/1 sin ningun error visible en los logs.
+              path: /grafana/api/health
               port: web
             initialDelaySeconds: 10
             periodSeconds: 10
             timeoutSeconds: 3
           livenessProbe:
             httpGet:
-              path: /api/health
+              # Con SERVE_FROM_SUB_PATH, Grafana ya no responde en
+              # /api/health: la ruta vive bajo el prefijo. Sin este cambio el
+              # pod recibe 404, nunca pasa a Ready y el Deployment se queda
+              # en 0/1 sin ningun error visible en los logs.
+              path: /grafana/api/health
               port: web
             initialDelaySeconds: 30
             periodSeconds: 20

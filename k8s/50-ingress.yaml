@@ -26,6 +26,8 @@
 #       kubectl port-forward -n kube-system svc/traefik 8443:443
 #       curl -k https://localhost:8443/api/health
 #       curl -I http://localhost:8080/api/health     # debe dar 301 a https
+#   Grafana queda en https://localhost:8443/grafana/ (con la barra final; sin
+#   ella Grafana redirige, que es inofensivo pero confunde en la demo).
 #   En la EC2: ./scripts/tunel-ssm.sh y luego el mismo curl al 8443.
 ---
 # Redirección 80 -> 443. Va SOLO en el router del entrypoint "web": aplicarla
@@ -75,6 +77,24 @@ spec:
                 name: finops-api
                 port:
                   number: 8000
+
+          # Grafana, detrás del mismo certificado que la API. No lleva
+          # stripPrefix: k8s/73-grafana.yaml le pone GF_SERVER_SERVE_FROM_SUB_PATH
+          # y GF_SERVER_ROOT_URL, así que Grafana sirve /grafana por sí misma,
+          # igual que la API sirve /api. Si alguien quita esas dos variables,
+          # esta ruta responde pero la interfaz sale en blanco.
+          #
+          # Convive con la ruta "/" del frontend cuando el área 4 la
+          # descomente: Traefik prioriza la regla más larga, así que /grafana
+          # y /api ganan sobre /.
+          - path: /grafana
+            pathType: Prefix
+            backend:
+              service:
+                name: finops-grafana
+                port:
+                  number: 3000
+
           # --- ÁREA 4: descomentar cuando exista el Service del frontend ---
           # - path: /
           #   pathType: Prefix
